@@ -6,8 +6,7 @@ A modern, elegant web application that enables vehicle owners to register, manag
 
 ### User Authentication & Registration
 - **Secure Sign Up**: Register with full name, national ID, phone number, and email
-- **OAuth Login**: Seamless Manus OAuth integration for secure authentication
-- **Password Reset**: Easy password recovery flow
+- **Local Login**: Email and password authentication stored in the application database
 - **Session Management**: Secure session handling with JWT tokens
 
 ### Vehicle Management
@@ -108,16 +107,23 @@ zimpass-flow/
    pnpm install
    ```
 
-2. **Set up environment variables**:
-   - Database connection string
-   - OAuth credentials
-   - Session secret
+2. **Configure environment variables**:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Set `DATABASE_URL` to a new, empty MySQL database and replace `JWT_SECRET` with a random value of at least 32 bytes. To generate one:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+   `VITE_GOOGLE_MAPS_API_KEY` is optional; the map displays a configuration message when it is unset. Restrict any Google Maps key to the app's domains and Maps JavaScript API.
+
+Local email accounts are created in the MySQL database. Password reset and email verification are not configured.
 
 3. **Run database migrations**:
    ```bash
-   pnpm drizzle-kit generate
-   pnpm drizzle-kit migrate
+   pnpm db:push
    ```
+   The local-auth migration removes the previous external-login columns. Use a new, empty database as configured above.
 
 4. **Start development server**:
    ```bash
@@ -133,6 +139,8 @@ zimpass-flow/
 
 ### Authentication
 - `auth.me` - Get current user
+- `auth.register` - Create a local account
+- `auth.login` - Sign in with email and password
 - `auth.logout` - Logout user
 
 ### Vehicles
@@ -160,13 +168,12 @@ zimpass-flow/
 
 ### Users Table
 - id (PK)
-- openId (unique)
 - name
-- email
+- email (unique)
+- passwordHash
 - phoneNumber
 - nationalId
 - role
-- loginMethod
 - createdAt, updatedAt, lastSignedIn
 
 ### Vehicles Table
@@ -229,20 +236,11 @@ zimpass-flow/
 
 ## Testing
 
-The project includes comprehensive test coverage:
-
 ```bash
-# Run all tests
 pnpm test
-
-# Test Results: 15 tests passing
-# - Wallet Features (3 tests)
-# - Vehicle Features (5 tests)
-# - Transaction Features (2 tests)
-# - Notification Features (2 tests)
-# - Authentication (2 tests)
-# - Auth Logout (1 test)
 ```
+
+Tests that exercise database-backed features require a migrated database configured through `DATABASE_URL`.
 
 ## Performance Optimizations
 
@@ -254,8 +252,9 @@ pnpm test
 
 ## Security Features
 
-- **OAuth Authentication**: Secure Manus OAuth integration
+- **Password Hashing**: Passwords are stored as salted scrypt hashes
 - **Session Management**: Secure session cookies with httpOnly flag
+- **Same-Site Cookies**: Session cookies use `SameSite=Lax`
 - **Type Safety**: End-to-end type safety with TypeScript and tRPC
 - **Input Validation**: Zod schema validation for all inputs
 - **CORS Protection**: Proper CORS configuration

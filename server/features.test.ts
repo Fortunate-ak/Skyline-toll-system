@@ -7,11 +7,11 @@ type AuthenticatedUser = NonNullable<TrpcContext["user"]>;
 function createAuthContext(userId: number = 1): { ctx: TrpcContext } {
   const user: AuthenticatedUser = {
     id: userId,
-    openId: `test-user-${userId}`,
     email: `user${userId}@example.com`,
     name: `Test User ${userId}`,
-    loginMethod: "manus",
     role: "user",
+    nationalId: null,
+    phoneNumber: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     lastSignedIn: new Date(),

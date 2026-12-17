@@ -1,17 +1,19 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { getLoginUrl } from "@/const";
+import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Lock, Mail, User, Phone, FileText, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useLocation } from "wouter";
 
-type AuthMode = "login" | "signup" | "reset";
+type AuthMode = "login" | "signup";
 
 export default function Auth() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     email: "",
     password: "",
@@ -22,6 +24,21 @@ export default function Auth() {
   });
   const [, setLocation] = useLocation();
   const { user, loading } = useAuth();
+  const utils = trpc.useUtils();
+  const loginMutation = trpc.auth.login.useMutation({
+    onSuccess: async () => {
+      await utils.auth.me.invalidate();
+      setLocation("/dashboard");
+    },
+    onError: (error) => setAuthError(error.message),
+  });
+  const registerMutation = trpc.auth.register.useMutation({
+    onSuccess: async () => {
+      await utils.auth.me.invalidate();
+      setLocation("/dashboard");
+    },
+    onError: (error) => setAuthError(error.message),
+  });
 
   // Redirect if already logged in
   useEffect(() => {
@@ -35,22 +52,31 @@ export default function Auth() {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleLogin = () => {
-    // Redirect to Manus OAuth login
-    window.location.href = getLoginUrl();
+  const handleLogin = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAuthError(null);
+    loginMutation.mutate({
+      email: formData.email,
+      password: formData.password,
+      rememberMe,
+    });
   };
 
-  const handleSignup = () => {
-    // In a real app, you would call an API to register the user
-    // For now, redirect to login
-    console.log("Signup data:", formData);
-    setMode("login");
-  };
+  const handleSignup = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAuthError(null);
+    if (formData.password !== formData.confirmPassword) {
+      setAuthError("Passwords do not match.");
+      return;
+    }
 
-  const handleReset = () => {
-    // In a real app, you would call an API to reset password
-    console.log("Reset email:", formData.email);
-    setMode("login");
+    registerMutation.mutate({
+      name: formData.fullName,
+      nationalId: formData.nationalId,
+      phoneNumber: formData.phoneNumber,
+      email: formData.email,
+      password: formData.password,
+    });
   };
 
   if (loading) {
@@ -85,7 +111,7 @@ export default function Auth() {
         {/* Auth Card */}
         <Card className="p-8 shadow-xl border-0 bg-white/95 backdrop-blur">
           {mode === "login" && (
-            <div className="space-y-6">
+            <form onSubmit={handleLogin} className="space-y-6">
               <div>
                 <h2 className="text-2xl font-bold text-foreground mb-2">Welcome Back</h2>
                 <p className="text-muted-foreground">Sign in to manage your toll payments</p>
@@ -102,6 +128,8 @@ export default function Auth() {
                       placeholder="you@example.com"
                       value={formData.email}
                       onChange={handleInputChange}
+                      autoComplete="email"
+                      required
                       className="pl-12 input-elegant"
                     />
                   </div>
@@ -117,9 +145,12 @@ export default function Auth() {
                       placeholder="••••••••"
                       value={formData.password}
                       onChange={handleInputChange}
+                      autoComplete="current-password"
+                      required
                       className="pl-12 pr-12 input-elegant"
                     />
                     <button
+                      type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-4 top-3.5 text-muted-foreground hover:text-foreground"
                     >
@@ -129,26 +160,31 @@ export default function Auth() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-sm">
+              <div className="flex items-center text-sm">
                 <label className="flex items-center space-x-2 cursor-pointer">
-                  <input type="checkbox" className="rounded border-border" />
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(event) => setRememberMe(event.target.checked)}
+                    className="rounded border-border"
+                  />
                   <span className="text-foreground">Remember me</span>
                 </label>
-                <button
-                  onClick={() => setMode("reset")}
-                  className="text-accent hover:underline font-medium"
-                >
-                  Forgot password?
-                </button>
               </div>
 
               <Button
-                onClick={handleLogin}
+                type="submit"
+                disabled={loginMutation.isPending}
                 className="w-full btn-primary"
               >
-                Sign In
+                {loginMutation.isPending ? "Signing In..." : "Sign In"}
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
+              {authError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {authError}
+                </p>
+              )}
 
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
@@ -160,16 +196,20 @@ export default function Auth() {
               </div>
 
               <Button
-                onClick={() => setMode("signup")}
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  setMode("signup");
+                }}
                 className="w-full btn-secondary"
               >
                 Create Account
               </Button>
-            </div>
+            </form>
           )}
 
           {mode === "signup" && (
-            <div className="space-y-6">
+            <form onSubmit={handleSignup} className="space-y-6">
               <div>
                 <h2 className="text-2xl font-bold text-foreground mb-2">Create Account</h2>
                 <p className="text-muted-foreground">Join ZimPass Flow to manage your toll payments</p>
@@ -186,6 +226,8 @@ export default function Auth() {
                       placeholder="John Doe"
                       value={formData.fullName}
                       onChange={handleInputChange}
+                      autoComplete="name"
+                      required
                       className="pl-12 input-elegant"
                     />
                   </div>
@@ -201,6 +243,7 @@ export default function Auth() {
                       placeholder="12345678"
                       value={formData.nationalId}
                       onChange={handleInputChange}
+                      required
                       className="pl-12 input-elegant"
                     />
                   </div>
@@ -216,6 +259,8 @@ export default function Auth() {
                       placeholder="+263 712 345 678"
                       value={formData.phoneNumber}
                       onChange={handleInputChange}
+                      autoComplete="tel"
+                      required
                       className="pl-12 input-elegant"
                     />
                   </div>
@@ -231,6 +276,8 @@ export default function Auth() {
                       placeholder="you@example.com"
                       value={formData.email}
                       onChange={handleInputChange}
+                      autoComplete="email"
+                      required
                       className="pl-12 input-elegant"
                     />
                   </div>
@@ -246,9 +293,14 @@ export default function Auth() {
                       placeholder="••••••••"
                       value={formData.password}
                       onChange={handleInputChange}
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={128}
+                      required
                       className="pl-12 pr-12 input-elegant"
                     />
                     <button
+                      type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-4 top-3.5 text-muted-foreground hover:text-foreground"
                     >
@@ -267,77 +319,41 @@ export default function Auth() {
                       placeholder="••••••••"
                       value={formData.confirmPassword}
                       onChange={handleInputChange}
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={128}
+                      required
                       className="pl-12 pr-12 input-elegant"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-start space-x-2">
-                <input type="checkbox" className="rounded border-border mt-1" />
-                <span className="text-sm text-muted-foreground">
-                  I agree to the <a href="#" className="text-accent hover:underline">Terms of Service</a> and <a href="#" className="text-accent hover:underline">Privacy Policy</a>
-                </span>
-              </div>
-
+              {authError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {authError}
+                </p>
+              )}
               <Button
-                onClick={handleSignup}
+                type="submit"
+                disabled={registerMutation.isPending}
                 className="w-full btn-primary"
               >
-                Create Account
+                {registerMutation.isPending ? "Creating Account..." : "Create Account"}
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
 
               <Button
-                onClick={() => setMode("login")}
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  setMode("login");
+                }}
                 className="w-full btn-ghost"
               >
                 Back to Login
               </Button>
-            </div>
-          )}
-
-          {mode === "reset" && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-bold text-foreground mb-2">Reset Password</h2>
-                <p className="text-muted-foreground">Enter your email to receive reset instructions</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">Email Address</label>
-                <div className="relative">
-                  <Mail className="absolute left-4 top-3.5 w-5 h-5 text-muted-foreground" />
-                  <Input
-                    type="email"
-                    name="email"
-                    placeholder="you@example.com"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    className="pl-12 input-elegant"
-                  />
-                </div>
-              </div>
-
-              <p className="text-sm text-muted-foreground">
-                We'll send you a link to reset your password. Check your email for instructions.
-              </p>
-
-              <Button
-                onClick={handleReset}
-                className="w-full btn-primary"
-              >
-                Send Reset Link
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
-
-              <Button
-                onClick={() => setMode("login")}
-                className="w-full btn-ghost"
-              >
-                Back to Login
-              </Button>
-            </div>
+            </form>
           )}
         </Card>
 

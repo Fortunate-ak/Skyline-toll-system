@@ -29,6 +29,13 @@
       "when": 1773036153397,
       "tag": "0003_breezy_kate_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1797502947056,
+      "tag": "0004_local-password-auth",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,15 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router, protectedProcedure } from "./_core/trpc";
 import { z } from "zod";
+import { hashPassword, verifyPassword } from "./_core/password";
 import {
+  createSessionToken,
+  DEFAULT_SESSION_DURATION_MS,
+  REMEMBERED_SESSION_DURATION_MS,
+} from "./_core/session";
+import {
+  createUser,
+  getUserByEmail,
   getUserVehicles,
   getVehicleById,
   createVehicle,
@@ -23,13 +31,124 @@ import {
   getTollgatesByBounds,
   updateWalletLowBalanceThreshold,
   checkAndCreateLowBalanceNotification,
+  updateUserLastSignedIn,
 } from "./db";
 import { TRPCError } from "@trpc/server";
+import type { TrpcContext } from "./_core/context";
+
+const emailSchema = z
+  .string()
+  .trim()
+  .email()
+  .max(320)
+  .transform((email) => email.toLowerCase());
+
+function isDuplicateEmailError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "ER_DUP_ENTRY"
+  );
+}
+
+async function startSession(
+  ctx: Pick<TrpcContext, "req" | "res">,
+  userId: number,
+  expiresInMs: number,
+  rememberMe: boolean
+) {
+  const token = await createSessionToken(userId, expiresInMs);
+  const cookieOptions = getSessionCookieOptions(ctx.req);
+  ctx.res.cookie(COOKIE_NAME, token, {
+    ...cookieOptions,
+    ...(rememberMe ? { maxAge: expiresInMs } : {}),
+  });
+}
 
 export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
+    register: publicProcedure
+      .input(
+        z.object({
+          name: z.string().trim().min(1).max(150),
+          email: emailSchema,
+          password: z.string().min(8).max(128),
+          nationalId: z.string().trim().min(1).max(50),
+          phoneNumber: z.string().trim().min(1).max(20),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const existingUser = await getUserByEmail(input.email);
+        if (existingUser) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "An account with this email already exists.",
+          });
+        }
+
+        let user;
+        try {
+          user = await createUser({
+            name: input.name,
+            email: input.email,
+            passwordHash: await hashPassword(input.password),
+            nationalId: input.nationalId,
+            phoneNumber: input.phoneNumber,
+            lastSignedIn: new Date(),
+          });
+        } catch (error) {
+          if (isDuplicateEmailError(error)) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "An account with this email already exists.",
+            });
+          }
+          throw error;
+        }
+
+        await startSession(
+          ctx,
+          user.id,
+          REMEMBERED_SESSION_DURATION_MS,
+          true
+        );
+        return { success: true };
+      }),
+    login: publicProcedure
+      .input(
+        z.object({
+          email: emailSchema,
+          password: z.string().min(1).max(128),
+          rememberMe: z.boolean().default(false),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const user = await getUserByEmail(input.email);
+        if (
+          !user ||
+          !(await verifyPassword(input.password, user.passwordHash))
+        ) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Invalid email or password.",
+          });
+        }
+
+        await updateUserLastSignedIn(user.id);
+        const sessionDuration = input.rememberMe
+          ? REMEMBERED_SESSION_DURATION_MS
+          : DEFAULT_SESSION_DURATION_MS;
+        await startSession(
+          ctx,
+          user.id,
+          sessionDuration,
+          input.rememberMe
+        );
+        return { success: true };
+      }),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });

@@ -76,7 +76,7 @@
 
 /// <reference types="@types/google.maps" />
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePersistFn } from "@/hooks/usePersistFn";
 import { cn } from "@/lib/utils";
 
@@ -86,24 +86,33 @@ declare global {
   }
 }
 
-const API_KEY = import.meta.env.VITE_FRONTEND_FORGE_API_KEY;
-const FORGE_BASE_URL =
-  import.meta.env.VITE_FRONTEND_FORGE_API_URL ||
-  "https://forge.butterfly-effect.dev";
-const MAPS_PROXY_URL = `${FORGE_BASE_URL}/v1/maps/proxy`;
+const API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim();
 
-function loadMapScript() {
-  return new Promise(resolve => {
+function loadMapScript(): Promise<void> {
+  if (!API_KEY) {
+    return Promise.reject(
+      new Error("Set VITE_GOOGLE_MAPS_API_KEY to enable the map.")
+    );
+  }
+  if (window.google?.maps) return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = `${MAPS_PROXY_URL}/maps/api/js?key=${API_KEY}&v=weekly&libraries=marker,places,geocoding,geometry`;
+    const url = new URL("https://maps.googleapis.com/maps/api/js");
+    url.searchParams.set("key", API_KEY);
+    url.searchParams.set("v", "weekly");
+    url.searchParams.set(
+      "libraries",
+      "marker,places,geocoding,geometry"
+    );
+    script.src = url.toString();
     script.async = true;
     script.crossOrigin = "anonymous";
     script.onload = () => {
-      resolve(null);
-      script.remove(); // Clean up immediately
+      resolve();
     };
     script.onerror = () => {
-      console.error("Failed to load Google Maps script");
+      reject(new Error("Failed to load the Google Maps script."));
     };
     document.head.appendChild(script);
   });
@@ -124,12 +133,16 @@ export function MapView({
 }: MapViewProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
 
   const init = usePersistFn(async () => {
     await loadMapScript();
     if (!mapContainer.current) {
       console.error("Map container not found");
       return;
+    }
+    if (!window.google?.maps) {
+      throw new Error("Google Maps did not initialize.");
     }
     map.current = new window.google.maps.Map(mapContainer.current, {
       zoom: initialZoom,
@@ -146,8 +159,27 @@ export function MapView({
   });
 
   useEffect(() => {
-    init();
+    init().catch((error: unknown) => {
+      console.error("[Map] Failed to initialize:", error);
+      setMapError(
+        error instanceof Error ? error.message : "Map could not be loaded."
+      );
+    });
   }, [init]);
+
+  if (mapError) {
+    return (
+      <div
+        role="alert"
+        className={cn(
+          "flex h-[500px] items-center justify-center rounded-lg border p-6 text-center text-muted-foreground",
+          className
+        )}
+      >
+        {mapError}
+      </div>
+    );
+  }
 
   return (
     <div ref={mapContainer} className={cn("w-full h-[500px]", className)} />
