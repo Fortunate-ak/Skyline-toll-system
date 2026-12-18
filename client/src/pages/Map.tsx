@@ -40,16 +40,16 @@ export default function MapPage() {
           {/* Info Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
             <Card className="card-elegant">
-              <p className="text-sm font-medium text-muted-foreground mb-2">Map Features</p>
-              <p className="text-foreground">Click on markers to view tollgate details and fees</p>
+              <p className="text-sm font-medium text-muted-foreground mb-2">Nationwide coverage</p>
+              <p className="text-foreground">Browse all 29 ZINARA tollgate locations</p>
             </Card>
             <Card className="card-elegant">
-              <p className="text-sm font-medium text-muted-foreground mb-2">Real-time Data</p>
-              <p className="text-foreground">All active tollgates updated in real-time</p>
+              <p className="text-sm font-medium text-muted-foreground mb-2">Location details</p>
+              <p className="text-foreground">Select a marker to see its province and coordinates</p>
             </Card>
             <Card className="card-elegant">
               <p className="text-sm font-medium text-muted-foreground mb-2">Navigation</p>
-              <p className="text-foreground">Use map controls to zoom and explore</p>
+              <p className="text-foreground">Open directions for any tollgate location</p>
             </Card>
           </div>
 

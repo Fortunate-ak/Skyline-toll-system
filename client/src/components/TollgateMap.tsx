@@ -1,119 +1,77 @@
-import { useEffect, useRef, useState } from "react";
-import { trpc } from "@/lib/trpc";
+import { useEffect, useState } from "react";
+import { divIcon, LatLngBounds } from "leaflet";
+import { Marker, Popup, useMap } from "react-leaflet";
 import { MapView } from "@/components/Map";
 import { Card } from "@/components/ui/card";
-import { MapPin, AlertCircle, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { MapPin } from "lucide-react";
+import {
+  ZIMBABWE_TOLLGATES,
+  type ZimbabweTollgate,
+} from "@shared/zimbabweTollgates";
 
 interface TollgateMapProps {
   height?: string;
   showDetails?: boolean;
 }
 
-interface Tollgate {
-  id: number;
-  name: string;
-  description: string | null;
-  latitude: string;
-  longitude: string;
-  address: string | null;
-  tollFee: string;
-  tollFeeType: string;
-  vehicleTypes: string | null;
-  isActive: boolean;
-  operatingHours: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+const tollgateIcon = divIcon({
+  className: "",
+  html: '<div style="display:grid;place-items:center;width:30px;height:30px;border:2px solid white;border-radius:50%;background:#1d4ed8;color:white;font:700 14px sans-serif;box-shadow:0 2px 6px #0006">T</div>',
+  iconSize: [30, 30],
+  iconAnchor: [15, 15],
+});
+
+function MapController({ selected }: { selected: ZimbabweTollgate | null }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (selected) {
+      map.flyTo([selected.latitude, selected.longitude], 10, { duration: 0.5 });
+      return;
+    }
+    const bounds = new LatLngBounds(
+      ZIMBABWE_TOLLGATES.map(({ latitude, longitude }) => [latitude, longitude])
+    );
+    map.fitBounds(bounds, { padding: [24, 24] });
+  }, [map, selected]);
+
+  return null;
 }
 
-export function TollgateMap({ height = "h-96", showDetails = true }: TollgateMapProps) {
-  const mapRef = useRef<google.maps.Map | null>(null);
-  const markersRef = useRef<google.maps.marker.AdvancedMarkerElement[]>([]);
-  const [selectedTollgate, setSelectedTollgate] = useState<Tollgate | null>(null);
-
-  // Fetch tollgates
-  const { data: tollgates = [], isLoading, error } = trpc.tollgates.list.useQuery();
-
-  // Initialize map and add markers
-  const handleMapReady = (map: google.maps.Map) => {
-    mapRef.current = map;
-
-    // Add markers for each tollgate
-    markersRef.current.forEach(marker => marker.map = null);
-    markersRef.current = [];
-
-    if (tollgates.length === 0) return;
-
-    tollgates.forEach((tollgate: Tollgate) => {
-      const lat = parseFloat(tollgate.latitude);
-      const lng = parseFloat(tollgate.longitude);
-
-      if (isNaN(lat) || isNaN(lng)) {
-        console.warn(`Invalid coordinates for tollgate ${tollgate.name}`);
-        return;
-      }
-
-      try {
-        // Create marker using AdvancedMarkerElement
-        const marker = new window.google.maps.marker.AdvancedMarkerElement({
-          map,
-          position: { lat, lng },
-          title: tollgate.name,
-        });
-
-        // Add click listener
-        marker.addListener("click", () => {
-          setSelectedTollgate(tollgate);
-
-          // Pan to marker
-          map.panTo(marker.position as google.maps.LatLng);
-        });
-
-        markersRef.current.push(marker);
-      } catch (e) {
-        console.error("Error creating marker:", e);
-      }
-    });
-
-    // Fit bounds if there are markers
-    if (markersRef.current.length > 0) {
-      const bounds = new window.google.maps.LatLngBounds();
-      markersRef.current.forEach(marker => {
-        const pos = marker.position as google.maps.LatLng | google.maps.LatLngLiteral;
-        bounds.extend(pos);
-      });
-      map.fitBounds(bounds);
-    }
-  };
-
-  if (error) {
-    return (
-      <Card className="card-elegant flex items-center justify-center" style={{ height }}>
-        <div className="text-center">
-          <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-          <p className="text-foreground font-medium">Failed to load tollgates</p>
-          <p className="text-muted-foreground text-sm">{error.message}</p>
-        </div>
-      </Card>
-    );
-  }
+export function TollgateMap({
+  height = "h-96",
+  showDetails = true,
+}: TollgateMapProps) {
+  const [selectedTollgate, setSelectedTollgate] =
+    useState<ZimbabweTollgate | null>(null);
+  const tollgates = ZIMBABWE_TOLLGATES;
 
   return (
     <div className="space-y-4">
       <Card className="card-elegant p-0 overflow-hidden">
-        <div className="relative">
-          {isLoading && (
-            <div className="absolute inset-0 bg-white/50 flex items-center justify-center z-10">
-              <Loader2 className="w-8 h-8 animate-spin text-accent" />
-            </div>
-          )}
-          <MapView
-            initialCenter={{ lat: -19.0154, lng: 29.1549 }}
-            initialZoom={7}
-            onMapReady={handleMapReady}
-            className={height}
-          />
-        </div>
+        <MapView
+          initialCenter={[-19.0154, 29.1549]}
+          initialZoom={7}
+          className={height}
+        >
+          <MapController selected={selectedTollgate} />
+          {tollgates.map((tollgate) => (
+            <Marker
+              key={tollgate.id}
+              position={[tollgate.latitude, tollgate.longitude]}
+              icon={tollgateIcon}
+              eventHandlers={{
+                click: () => setSelectedTollgate(tollgate),
+              }}
+            >
+              <Popup>
+                <strong>{tollgate.name}</strong>
+                <br />
+                {tollgate.province}
+              </Popup>
+            </Marker>
+          ))}
+        </MapView>
       </Card>
 
       {showDetails && selectedTollgate && (
@@ -124,31 +82,21 @@ export function TollgateMap({ height = "h-96", showDetails = true }: TollgateMap
             </div>
             <div className="flex-1">
               <h3 className="text-lg font-bold text-foreground mb-1">{selectedTollgate.name}</h3>
-              {selectedTollgate.description && (
-                <p className="text-sm text-muted-foreground mb-3">{selectedTollgate.description}</p>
-              )}
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                {selectedTollgate.address && (
-                  <div>
-                    <p className="text-muted-foreground">Address</p>
-                    <p className="font-medium text-foreground">{selectedTollgate.address}</p>
-                  </div>
-                )}
-                <div>
-                  <p className="text-muted-foreground">Toll Fee</p>
-                  <p className="font-bold text-accent">${selectedTollgate.tollFee}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Fee Type</p>
-                  <p className="font-medium text-foreground capitalize">{selectedTollgate.tollFeeType}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Coordinates</p>
-                  <p className="font-medium text-foreground text-xs">
-                    {parseFloat(selectedTollgate.latitude).toFixed(4)}, {parseFloat(selectedTollgate.longitude).toFixed(4)}
-                  </p>
-                </div>
+              <p className="text-sm text-muted-foreground mb-3">{selectedTollgate.province}</p>
+              <div className="text-sm">
+                <p className="text-muted-foreground">Coordinates</p>
+                <p className="font-medium text-foreground text-xs">
+                  {selectedTollgate.latitude.toFixed(4)}, {selectedTollgate.longitude.toFixed(4)}
+                </p>
               </div>
+              <a
+                className="mt-3 inline-block text-sm font-medium text-accent underline"
+                href={`https://www.google.com/maps/dir/?api=1&destination=${selectedTollgate.latitude},${selectedTollgate.longitude}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Get directions
+              </a>
             </div>
           </div>
         </Card>
@@ -159,7 +107,7 @@ export function TollgateMap({ height = "h-96", showDetails = true }: TollgateMap
         <h3 className="text-lg font-bold text-foreground mb-4">Tollgates ({tollgates.length})</h3>
         {tollgates.length > 0 ? (
           <div className="space-y-3 max-h-96 overflow-y-auto">
-            {tollgates.map((tollgate: Tollgate) => (
+            {tollgates.map((tollgate) => (
               <button
                 key={tollgate.id}
                 onClick={() => setSelectedTollgate(tollgate)}
@@ -172,11 +120,9 @@ export function TollgateMap({ height = "h-96", showDetails = true }: TollgateMap
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="font-medium">{tollgate.name}</p>
-                    {tollgate.address && (
-                      <p className="text-xs opacity-75 mt-1">{tollgate.address}</p>
-                    )}
+                    <p className="text-xs opacity-75 mt-1">{tollgate.province}</p>
                   </div>
-                  <p className="font-bold">${tollgate.tollFee}</p>
+                  <MapPin className="h-4 w-4 shrink-0" />
                 </div>
               </button>
             ))}
@@ -184,6 +130,18 @@ export function TollgateMap({ height = "h-96", showDetails = true }: TollgateMap
         ) : (
           <p className="text-center text-muted-foreground py-8">No tollgates available</p>
         )}
+        <p className="mt-4 text-xs text-muted-foreground">
+          Location data:{" "}
+          <a
+            href="https://www.zinara.co.zw/locations/?kind=tollgate"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            ZINARA
+          </a>
+          . Coordinates may be approximate.
+        </p>
       </Card>
     </div>
   );

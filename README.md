@@ -115,7 +115,7 @@ zimpass-flow/
    ```powershell
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
-   `VITE_GOOGLE_MAPS_API_KEY` is optional; the map displays a configuration message when it is unset. Restrict any Google Maps key to the app's domains and Maps JavaScript API.
+   The tollgate map uses OpenStreetMap tiles and the published ZINARA tollgate locations; no map API key is required. Internet access is needed to load map tiles.
 
 Local email accounts are created in the MySQL database. Password reset and email verification are not configured.
 
